@@ -1,0 +1,109 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Ten — 로컬 도구 실험실</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#19261e;background:#f4f5ef;font:15px/1.6 system-ui,sans-serif}main{max-width:1210px;margin:auto;padding:24px 4%}header,section,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding-bottom:20px;border-bottom:1px solid #cbd2c7}strong{font-size:21px;letter-spacing:-1px}b{background:#c8fc6c;padding:4px 9px;border-radius:6px;margin-right:6px}a{color:inherit}button,a.btn{cursor:pointer;border:0;border-radius:8px;background:#163e30;color:white;padding:11px 17px;font:600 14px system-ui;text-decoration:none}h1{font-size:clamp(29px,4vw,51px);line-height:1.18;margin:12px 0;letter-spacing:-.055em}section{padding:36px 0}p{margin:6px 0;color:#52615a}small{font:600 12px monospace;color:#46735b;letter-spacing:.08em}.layout{display:grid;grid-template-columns:225px 1fr;gap:24px}nav button{display:flex;gap:12px;width:100%;text-align:left;background:none;color:inherit;padding:13px 10px}nav button:hover{background:#e1e8dc}nav .active{background:#c8fc6c}nav span{font:13px monospace;opacity:.65}article{background:white;border:1px solid #dce0d7;border-radius:16px;padding:22px;min-width:0}h2{margin:0;font-size:24px}#help{min-height:48px;font-size:14px}.panes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}textarea,pre{display:block;width:100%;height:320px;border-radius:10px;margin:9px 0;padding:16px;font:14px/1.55 Consolas,monospace;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}textarea{background:#fafbf7;color:#163e30;border:1px solid #ced6c8;resize:vertical}pre{background:#132e26;color:#e2f5dc}label,.panes>div{min-width:0}#reset{color:#345946;background:#edf2e9}footer{margin:22px 0;font-size:13px;color:#546657}button:hover,.btn:hover{filter:brightness(.92)}@media(max-width:800px){.layout,.panes{grid-template-columns:1fr}nav{display:flex;overflow:auto}nav button{min-width:max-content}section{padding:24px 0}article{padding:14px}textarea,pre{height:230px}header strong{font-size:17px}.row{flex-wrap:wrap}}
+</style>
+<main><header><strong><b>10</b> Agent Ten</strong><a class="btn" href="README.md">설치 가이드</a></header>
+<section><div><small>LOCAL TOOLKIT / 0.1 BETA</small><h1>에이전트가 한 일, 직접 확인하세요.</h1><p>예시를 바꿔 실행해 보세요. 계산은 브라우저 안에서 끝납니다.</p></div></section>
+<div class="layout"><nav aria-label="도구 선택"></nav><article><div class="row"><h2 id="title"></h2><small id="code"></small></div><p id="help"></p>
+<div class="panes"><label><small>INPUT / JSON</small><textarea id="input" spellcheck="false"></textarea></label><div><small id="label">OUTPUT</small><pre aria-live="polite" id="out"></pre></div></div>
+<div class="row"><button id="reset">예시 복원</button><button id="go">검사 실행 →</button></div></article></div>
+<footer>비밀 키나 개인정보는 입력하지 마세요. 예시는 가상 데이터입니다. · <a href="README.md">설치 방법 및 제한 사항</a> · Node.js 24 / MCP stdio</footer></main>
+<script type="module">
+/* Agent Ten 0.1 | No dependencies. Read-only analysis except in-memory cache. */
+const cache=new Map(), fail=m=>{throw Error(m)}, num=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:fail('Expected a nonnegative number'), str=x=>typeof x==='string'&&x.trim()?x:fail('Missing text or ID'), list=x=>Array.isArray(x)&&x.length?x:fail('Expected a nonempty array'), norm=x=>str(x).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
+const unique=(xs,key)=>{let ids=new Set;for(const x of list(xs)){let k=str(x[key]);if(ids.has(k))fail('Duplicate '+key);ids.add(k)}return xs}
+const report=issues=>({pass:!issues.length,issues})
+const stats=a=>({count:a.length,total:a.reduce((s,x)=>s+x,0)})
+const tools={}
+function add(name,title,description,sample,run){tools[name]={title,description,sample,run}}
+add('agent_proof','결과물 검수','Check row count, unique IDs and required fields.',{expected:3,id:'id',required:['url'],rows:[{id:'a',url:'example.org'},{id:'a',url:''}]},a=>{
+ const issues=[],ids=new Set, rows=a.rows
+ if(!Array.isArray(rows)||!Number.isSafeInteger(num(a.expected)))fail('Invalid rows or count')
+ if(rows.length!==a.expected)issues.push({expected:a.expected,actual:rows.length})
+ rows.forEach((r,i)=>{for(let k of new Set([str(a.id),...a.required]))if(!Object.hasOwn(r,k)||!String(r[k]??'').trim())issues.push({row:i+1,missing:k})
+ let id=String(r[a.id]??'').trim();if(id&&ids.has(id))issues.push({row:i+1,duplicate:id});ids.add(id)})
+ return report(issues)
+})
+add('agent_cost','제작 원가','Compute USD contribution by job. Rates are USD per million tokens.',{jobs:[{id:'video',input:4000,output:1200,inRate:2,outRate:8,fees:1,revenue:4},{id:'post',input:500,output:100,inRate:2,outRate:8,fees:0.2,revenue:0}]},a=>{
+ const round=x=>+num(Math.abs(x)).toFixed(8)*Math.sign(x)
+ const jobs=unique(a.jobs,'id').map(j=>{let cost=round((num(j.input)*num(j.inRate)+num(j.output)*num(j.outRate))/1e6+num(j.fees));return {id:j.id,cost,net:round(num(j.revenue)-cost)}})
+ return {jobs,costUSD:round(stats(jobs.map(x=>x.cost)).total),netUSD:round(stats(jobs.map(x=>x.net)).total)}
+})
+add('listing_check','상품 오류','Compare listing against catalog by SKU, price, unit and image URL syntax. Same currency only.',{catalog:[{sku:'A',price:9000,unit:'500g'}],listings:[{sku:'A',price:900,unit:'50g',image:'broken'}]},a=>{
+ let issues=[],ref=new Map(unique(a.catalog,'sku').map(r=>[r.sku,r])),seen=new Set
+ for(let r of list(a.listings)){let sku=str(r.sku),c=ref.get(sku)
+ if(seen.has(sku))issues.push({sku,error:'duplicate'});seen.add(sku)
+ if(!c)issues.push({sku,error:'unknown'})
+ else for(let field of ['price','unit']){let convert=field==='price'?num:norm;if(convert(c[field])!==convert(r[field]))issues.push({sku,field,expected:c[field],actual:r[field]})}
+ if(!URL.canParse(r.image)||!['https:','http:'].includes(new URL(r.image).protocol))issues.push({sku,error:'image URL'})}
+ for(let sku of ref.keys())if(!seen.has(sku))issues.push({sku,error:'missing listing'})
+ return report(issues)
+})
+add('agent_replay','실행 기록 비교','Replay ordered trace summaries without executing actions. Find divergence, errors and retries.',{baseline:['read','render','save'],events:[{step:'read',ms:20,ok:true},{step:'render',ms:120,ok:false},{step:'render',ms:90,ok:true}]},a=>{
+ let events=list(a.events),base=list(a.baseline),seen=new Set,retries=[],errors=[],first=null,totalMs=0
+ events.forEach(({step,ms,ok},i)=>{str(step);if(typeof ok!=='boolean')fail('ok must be boolean')
+ totalMs+=num(ms);if(seen.has(step))retries.push(i+1);seen.add(step);if(!ok)errors.push(i+1)
+ if(first===null&&(!ok||base[i]!==step))first=i+1})
+ return {firstDivergence:first??(events.length<base.length?events.length+1:null),errors,repeatedSteps:retries,totalMs,missing:base.filter(x=>!seen.has(x))}
+})
+add('content_check','자막 검사','Audit SRT timing, overlaps, line width in characters and reading speed.',{srt:'1\n00:00:00,000 --> 00:00:02,000\nFirst line\n\n2\n00:00:01,800 --> 00:00:02,100\nThis sentence is too fast to read.',maxChars:28,maxCps:18},a=>{
+ let issues=[],end=0,blocks=str(a.srt).trim().split(/\r?\n\s*\r?\n/)
+ const time=t=>{let m=/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(t);return m?+m[1]*3600 + +m[2]*60 + +m[3]+m[4]/1000:NaN}
+ blocks.forEach((b,i)=>{let lines=b.split(/\r?\n/);if(/^\d+$/.test(lines[0]))lines.shift()
+ let [start,stop]=lines.shift().split(/\s+-->\s+/).map(time),flag=error=>issues.push({cue:i+1,error})
+ if(!(stop>start))return flag('invalid timing')
+ if(start<end)flag('overlap');end=Math.max(end,stop)
+ if(!lines.join('').trim())flag('empty')
+ if(lines.some(l=>[...l].length>num(a.maxChars)))flag('long line')
+ if([...lines.join('')].length/(stop-start)>num(a.maxCps))flag('too fast')})
+ return {cues:blocks.length,...report(issues)}
+})
+add('tool_bench','도구 성능 비교','Rank measured runs by pass rate, then tokens. Use identical task sets.',{runs:[{tool:'A',task:'1',ok:true,ms:50,tokens:650},{tool:'B',task:'1',ok:false,ms:12,tokens:110}]},a=>{
+ let signature
+ return [...Map.groupBy(list(a.runs),r=>str(r.tool))].map(([tool,rows])=>{
+ let sig=JSON.stringify(unique(rows,'task').map(r=>r.task).sort());signature??=sig;if(sig!==signature)fail('Different tasks')
+ let ms=rows.map(r=>num(r.ms)).sort((a,b)=>a-b)
+ return {tool,n:rows.length,passRate:rows.filter(r=>typeof r.ok==='boolean'?r.ok:fail('Invalid ok')).length/rows.length,p95ms:ms[Math.ceil(ms.length*.95)-1],tokens:stats(rows.map(r=>num(r.tokens))).total}
+ }).sort((a,b)=>b.passRate-a.passRate||a.tokens-b.tokens)
+})
+add('agent_pack','MCP 설정 변환','Generate disabled Codex TOML from Claude-style server names and known runtimes. Discards all args, paths and environment values.',{mcpServers:{reader:{command:'node',args:['reader.mjs']},other:{command:'custom'}}},a=>{
+ let skipped=[],parts=[]
+ for(let [k,v] of Object.entries(a.mcpServers)){if(!/^[a-zA-Z0-9_-]{1,48}$/.test(k)||!['node','npx','python','python3','uvx'].includes(v?.command)){skipped.push('unsupported entry');continue}
+ parts.push('[mcp_servers.'+k+']\nenabled = false\ncommand = "'+v.command+'"\nargs = []')}
+ return {toml:parts.join('\n\n'),skipped,notice:'Template only. Review executable and restore arguments locally.'}
+})
+add('source_check','인용 대조','Check normalized quotes against supplied excerpts. No live fetch or truth judgment.',{sources:[{id:'s1',text:'Annual sales rose 12% in 2025.'}],claims:[{id:'s1',quote:'rose 21%'},{id:'s1',quote:'rose 12%'}]},a=>{
+ let m=new Map(unique(a.sources,'id').map(x=>[x.id,norm(x.text)]))
+ return list(a.claims).map(({id,quote},i)=>{let t=m.get(str(id)),q=norm(quote),pos=t?.indexOf(q)
+ return {claim:i+1,status:!t?'missing source':pos<0?'not found':'substring found',context:pos>=0?t.slice(Math.max(0,pos-32),pos+q.length+32):null}})
+})
+add('trend_gap','관심도 격차','Compare 0–100 scores on the same scale. Rank positive overseas growth with local gaps.',{topics:[{topic:'Robotics',global:88,previous:40,local:23},{topic:'Storage',global:70,previous:79,local:20}]},a=>{
+ return unique(a.topics,'topic').map(({topic,global:g,previous:p,local:l})=>{
+ if([g,p,l].some(x=>num(x)>100))fail('Score above 100')
+ return {topic,gap:g-l,growth:g-p,score:Math.max(0,g-l)*Math.max(0,g-p)/100}
+ }).sort((x,y)=>y.score-x.score)
+})
+add('agent_cache','중복 요청 캐시','Process-memory TTL cache. Use unique project, key and revision. No secrets. Operations put/get/delete.',{project:'demo',ops:[{op:'put',key:'post',revision:'v1',ttl:60,value:'draft'},{op:'get',key:'post',revision:'v1'},{op:'get',key:'post',revision:'v2'}]},a=>{
+ const pending=new Map(cache),now=Date.now()
+ for(let [id,v] of pending)if(v.until<=now)pending.delete(id)
+ let results=list(a.ops).map(x=>{let id=JSON.stringify([str(a.project),str(x.key),str(x.revision)])
+ if(id.length>512)fail('Key too long')
+ if(x.op==='delete')return {deleted:pending.delete(id)}
+ if(x.op==='put'){if(str(x.value).length>32000||!num(x.ttl)||x.ttl>86400)fail('Invalid size or TTL')
+ pending.set(id,{value:x.value,until:now+x.ttl*1000});if(pending.size>128)pending.delete(pending.keys().next().value);return {stored:true}}
+ if(x.op!=='get')fail('Invalid operation')
+ return pending.has(id)?{hit:true,value:pending.get(id).value}:{hit:false}})
+ cache.clear();for(let [k,v] of pending)cache.set(k,v);return results
+})
+function run(name,data){if(!Object.hasOwn(tools,name))fail('Unknown tool');return tools[name].run(data)}
+
+const $=x=>document.getElementById(x),nav=document.querySelector('nav')
+const hints=['행 수, 중복 ID, 필수 항목 누락을 찾습니다. 예시에는 의도적으로 오류를 넣었습니다.','단가는 백만 토큰당 달러입니다. 추가 비용을 포함해 매출에서 뺍니다.','원본과 등록 자료의 상품 코드, 가격, 단위, 이미지 URL 형식을 비교합니다.','계획과 다른 첫 단계, 실패와 반복을 찾습니다. 명령은 재실행하지 않습니다.','SRT 자막의 겹침, 줄 길이와 읽기 속도를 검사합니다.','같은 과제에서 측정한 성공률, 시간, 토큰 수를 비교합니다.','비밀값을 입력하지 마세요. 실행 인자와 환경 변수를 제외한 비활성 Codex 설정 초안을 만듭니다.','제공한 원문에서 인용 문구를 찾습니다. 사실 여부는 문맥과 함께 확인하세요.','같은 척도의 해외·국내 점수 차이와 해외 증가폭을 곱해 순위를 매깁니다.','키와 버전이 일치하는 값만 재사용합니다. 새로고침하면 모두 지워집니다.']
+let name
+function execute(){try{let r=run(name,JSON.parse($('input').value));$('out').textContent=JSON.stringify(r,null,2);$('label').textContent='OUTPUT / 실행 결과'}catch(e){$('out').textContent=e.message;$('label').textContent='INPUT ERROR / 입력 확인'}}
+function reset(){$('input').value=JSON.stringify(tools[name].sample,null,2);execute()}
+Object.keys(tools).forEach((key,i)=>{let btn=document.createElement('button');btn.innerHTML='<span>'+String(i+1).padStart(2,'0')+'</span>'+tools[key].title;btn.onclick=()=>{name=key;for(let b of nav.children)b.classList.toggle('active',b===btn);$('title').textContent=tools[key].title;$('code').textContent=key;$('help').textContent=hints[i];reset()};nav.append(btn)})
+$('input').oninput=()=>{$('out').textContent='실행하면 결과가 표시됩니다.';$('label').textContent='OUTPUT'}
+$('go').onclick=execute;$('reset').onclick=reset;nav.firstChild.click()
+</script></html>
